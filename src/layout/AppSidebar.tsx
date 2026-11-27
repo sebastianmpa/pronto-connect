@@ -280,6 +280,11 @@ const othersItems: NavItem[] = [
     path: "/email-templates",
   },
   {
+    icon: <FilesIcon />,
+    name: "Respuestas automáticas Zoho",
+    path: "/zoho-email-response-templates",
+  },
+  {
     icon: <CallIcon />,
     name: "SMS Templates",
     path: "/sms-templates",

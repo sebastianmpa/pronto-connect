@@ -16,6 +16,7 @@ import TicketsList from "./pages/Tickets/TicketsList";
 import TicketDetail from "./pages/Tickets/TicketDetail";
 import SmsTemplatesList from "./pages/SmsTemplates/SmsTemplatesList";
 import EmailTemplatesList from "./pages/EmailTemplates/EmailTemplatesList";
+import ZohoEmailResponseTemplatesList from "./pages/ZohoEmailResponseTemplates/ZohoEmailResponseTemplatesList";
 import EmailLogsList from "./pages/EmailLogs/EmailLogsList";
 import EmailLogDetail from "./pages/EmailLogs/EmailLogDetail";
 import CancellationsList from "./pages/Cancellations/CancellationsList";
@@ -170,6 +171,7 @@ export default function App() {
             <Route path="/tickets/:id" element={<TicketDetail />} />
             <Route path="/sms-templates" element={<SmsTemplatesList />} />
             <Route path="/email-templates" element={<EmailTemplatesList />} />
+            <Route path="/zoho-email-response-templates" element={<ZohoEmailResponseTemplatesList />} />
             <Route path="/email-logs" element={<EmailLogsList />} />
             <Route path="/email-logs/:id" element={<EmailLogDetail />} />
             <Route path="/cancellations" element={<CancellationsList />} />

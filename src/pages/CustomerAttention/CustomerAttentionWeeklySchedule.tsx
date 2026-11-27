@@ -146,6 +146,7 @@ export default function CustomerAttentionWeeklySchedule() {
   const [fullAccess, setFullAccess] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [busyMessage, setBusyMessage] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [editingShift, setEditingShift] = useState<number | null>(null);
@@ -214,18 +215,25 @@ export default function CustomerAttentionWeeklySchedule() {
 
   useEffect(() => { void load(); }, [load]);
 
-  async function run(action: () => Promise<unknown>, success: string) {
+  async function run(
+    action: () => Promise<unknown>,
+    success: string,
+    progress = "Procesando...",
+  ) {
     setBusy(true);
+    setBusyMessage(progress);
     setError("");
     setMessage("");
     try {
       await action();
       setMessage(success);
+      setBusyMessage("Actualizando el horario...");
       await load();
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
       setBusy(false);
+      setBusyMessage("");
     }
   }
 
@@ -253,6 +261,13 @@ export default function CustomerAttentionWeeklySchedule() {
   async function saveShift(event: React.FormEvent<HTMLFormElement>, scheduleId: number, shiftId: number) {
     event.preventDefault();
     if (!shiftDraft) return;
+    const currentShift = schedule?.shifts.find((shift) => shift.id === shiftId);
+    const baseFieldsChanged = Boolean(currentShift && (
+      currentShift.start_time !== shiftDraft.start_time ||
+      currentShift.end_time !== shiftDraft.end_time ||
+      (currentShift.lunch_start ?? null) !== (shiftDraft.lunch_start || null) ||
+      (currentShift.lunch_end ?? null) !== (shiftDraft.lunch_end || null)
+    ));
     await run(() => weeklyScheduleService.editShift(scheduleId, shiftId, {
       ...shiftDraft,
       lunch_start: shiftDraft.lunch_start || null,
@@ -261,7 +276,11 @@ export default function CustomerAttentionWeeklySchedule() {
       rest1_end: shiftDraft.rest1_end || null,
       rest2_start: shiftDraft.rest2_start || null,
       rest2_end: shiftDraft.rest2_end || null,
-    }), "Turno actualizado y cobertura recalculada.");
+    }), baseFieldsChanged && configuration
+      ? "Turno actualizado; las futuras generaciones usarán este horario base para este día."
+      : baseFieldsChanged
+        ? "Turno actualizado. El uso de estas horas en futuros borradores depende de tu permiso para actualizar horarios base."
+        : "Turno actualizado y cobertura recalculada.");
     setEditingShift(null);
     setShiftDraft(null);
   }
@@ -347,12 +366,13 @@ export default function CustomerAttentionWeeklySchedule() {
         </div>
       </ComponentCard>
       {!loading && <div className="flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300">
-        <p>{fullAccess ? "Este es el horario operativo por semana. Crear borrador prepara una propuesta; publicar la confirma para el equipo." : "Aquí puedes consultar y confirmar tus turnos publicados."} <span className="hidden sm:inline">Los horarios de referencia de Admin alimentan Dotación sugerida y se mantienen aparte.</span></p>
-        <InfoTooltip label="Cómo se relacionan las pantallas" content="Esta página guarda turnos concretos por fecha y es la programación que se aprueba y publica. Equipo y horarios base mantiene horarios y capacidades que usa Dotación sugerida; publicar aquí no actualiza esa vista. La capacidad de chat del generador se configura en esta página." />
+        <p>{fullAccess ? "Este es el horario operativo por semana. Crear borrador prepara una propuesta; publicar la confirma para el equipo." : "Aquí puedes consultar y confirmar tus turnos publicados."} {fullAccess && <span className="hidden sm:inline">{configuration ? "Al guardar inicio, fin o almuerzo, el horario base se actualiza para ese agente y ese día desde la fecha editada." : "La sincronización con el horario base depende de tu permiso para administrarlo."}</span>}</p>
+        {fullAccess && <InfoTooltip label="Sincronización del horario base" content={configuration ? "Guardar cambios de inicio, fin o almuerzo publica una nueva versión del horario base desde la fecha editada y para ese día de la semana. El siguiente borrador usará esas horas; los demás días y los borradores existentes conservan su versión. Los descansos cortos siguen siendo exclusivos del horario semanal." : "La sincronización con el horario base depende de tu permiso para administrarlo. Sin ese permiso, el cambio afecta solo este borrador; los próximos borradores usarán la última referencia publicada."} />}
         {configuration && <Link to="/customer-attention/staff" className="shrink-0 font-medium underline">Ver equipo y horarios base</Link>}
       </div>}
 
       {message && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">{message}</p>}
+      {busy && <p role="status" aria-live="polite" className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-700 dark:border-brand-900 dark:bg-brand-900/20 dark:text-brand-200"><span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />{busyMessage || "Procesando..."}</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
       {loading && <p role="status" className="text-sm text-gray-500">Cargando horario…</p>}
 
@@ -370,6 +390,7 @@ export default function CustomerAttentionWeeklySchedule() {
         canEdit={fullAccess}
         canManage={Boolean(configuration)}
         busy={busy}
+        busyMessage={busyMessage}
         activeDate={activeDate}
         dates={dates}
         selectedSlots={selectedSlots}
@@ -430,39 +451,85 @@ export default function CustomerAttentionWeeklySchedule() {
         </ComponentCard>
 
         <ComponentCard title="Agentes ATC" desc="El padrón completo se comparte con Equipo y horarios.">
-          <p className="mb-3 text-sm text-gray-500">Selecciona exactamente cinco agentes para generar horarios. Los demás siguen en el padrón y puedes incluirlos si cambia el equipo.</p>
+          <p className="mb-5 max-w-5xl text-sm leading-6 text-gray-600 dark:text-gray-400">
+            El borrador usa las horas publicadas en la base. El almuerzo preferido, si se configura, se sincroniza con ella; si no, se conserva el almuerzo base. Los días libres reducen la disponibilidad y muestran cualquier déficit, sin mover turnos automáticamente.
+          </p>
           <div className="space-y-3">
-            {Object.values(agentDrafts).map((agent) => <details key={agent.id} className="rounded-xl border border-gray-200 px-4 dark:border-gray-800">
-              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 py-4 font-medium text-gray-800 dark:text-white">
-                <span>{agent.name}</span>
-                <span className="text-xs font-normal text-gray-500">{agent.team === "call" ? "Llamadas" : "Chats"} · {agent.active ? "Activo" : "Inactivo"} · {agent.schedule_enabled ? "Seleccionado" : "No seleccionado"} · {agent.user_email || "Sin usuario vinculado"}</span>
+            {Object.values(agentDrafts).map((agent) => <details key={agent.id} className="group min-w-0 overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+              <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 font-medium text-gray-800 dark:text-white">
+                <span className="min-w-0">{agent.name}</span>
+                <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-gray-500">
+                  <span>{agent.team === "call" ? "Llamadas" : "Chats"}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{agent.active ? "Activo" : "Inactivo"}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{agent.schedule_enabled ? "Seleccionado" : "No seleccionado"}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="min-w-0 max-w-full truncate" title={agent.user_email || "Sin usuario vinculado"}>{agent.user_email || "Sin usuario vinculado"}</span>
+                </span>
+                <svg aria-hidden="true" className="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="none">
+                  <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </summary>
-              <form onSubmit={(event) => void saveAgent(event, agent)} className="border-t border-gray-100 py-4 dark:border-gray-800">
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                <div className="text-sm"><div className="flex items-center"><label htmlFor={"weekly-agent-user-" + agent.id}>Usuario de Pronto Connect</label><InfoTooltip label="Usuario de Pronto Connect" content="Vincula el correo que puede consultar y confirmar los turnos de este agente." /></div>
-                  <select id={"weekly-agent-user-" + agent.id} value={agent.user_email ?? ""} onChange={(event) => updateAgent(agent.id, { user_email: event.target.value || null })} className={inputClass}>
-                    <option value="">Seleccionar usuario</option>
-                    {configuration.users.map((user) => <option key={user.id} value={user.email}>{user.name} · {user.email}</option>)}
-                  </select>
+              <form onSubmit={(event) => void saveAgent(event, agent)} className="min-w-0 space-y-5 border-t border-gray-100 p-4 dark:border-gray-800 sm:p-5">
+                <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="min-w-0 text-sm">
+                    <div className="flex min-w-0 items-center"><label htmlFor={"weekly-agent-user-" + agent.id}>Usuario de Pronto Connect</label><InfoTooltip label="Usuario de Pronto Connect" content="Vincula el correo que puede consultar y confirmar los turnos de este agente." /></div>
+                    <select id={"weekly-agent-user-" + agent.id} value={agent.user_email ?? ""} onChange={(event) => updateAgent(agent.id, { user_email: event.target.value || null })} className={inputClass + " min-w-0"}>
+                      <option value="">Seleccionar usuario</option>
+                      {configuration.users.map((user) => <option key={user.id} value={user.email}>{user.name} · {user.email}</option>)}
+                    </select>
+                  </div>
+                  <div className="min-w-0 text-sm">
+                    <div className="flex min-w-0 items-center"><label htmlFor={"weekly-agent-team-" + agent.id}>Equipo</label><InfoTooltip label="Equipo del agente" content="Es el mismo grupo principal que se edita en Equipo y horarios. El cambio se refleja en ambas pantallas. Las habilidades para llamadas y chats son independientes. Si el agente ya tiene un horario de referencia publicado, el sistema bloquea el cambio de equipo para conservar ese historial." /></div>
+                    <select id={"weekly-agent-team-" + agent.id} value={agent.team} onChange={(event) => updateAgent(agent.id, { team: event.target.value as WeeklyScheduleAgent["team"] })} className={inputClass + " min-w-0"}>
+                      <option value="call">Llamadas</option><option value="chat_ticket">Chats</option>
+                    </select>
+                  </div>
+                  <div className="min-w-0"><TimeField label="Almuerzo preferido" help="Si defines uno, se publica también en el horario base. Si lo dejas vacío, se conserva el almuerzo definido en la base." value={agent.preferred_lunch_time ?? ""} step="1800" onChange={(value) => updateAgent(agent.id, { preferred_lunch_time: value || null })} /></div>
                 </div>
-                <div className="text-sm"><div className="flex items-center"><label htmlFor={"weekly-agent-team-" + agent.id}>Equipo</label><InfoTooltip label="Equipo del agente" content="Es el mismo grupo principal que se edita en Equipo y horarios. El cambio se refleja en ambas pantallas. Las habilidades para llamadas y chats son independientes. Si el agente ya tiene un horario de referencia publicado, el sistema bloquea el cambio de equipo para conservar ese historial." /></div>
-                  <select id={"weekly-agent-team-" + agent.id} value={agent.team} onChange={(event) => updateAgent(agent.id, { team: event.target.value as WeeklyScheduleAgent["team"] })} className={inputClass}>
-                    <option value="call">Llamadas</option><option value="chat_ticket">Chats</option>
-                  </select>
+
+                <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+                  <fieldset className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
+                    <legend className="px-1 text-sm font-medium text-gray-800 dark:text-gray-200">Días libres <InfoTooltip label="Días libres" content="El agente no recibe turno en los días marcados. Si el horario base lo incluye ese día, se respeta el día libre y cualquier falta de cobertura aparece como déficit." /></legend>
+                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3 2xl:grid-cols-6">
+                      {shortDays.map((day, index) => {
+                        const weekday = index + 1;
+                        return <label key={weekday} className="flex items-center gap-2 whitespace-nowrap text-sm">
+                          <input type="checkbox" checked={agent.fixed_days_off.includes(weekday)} onChange={(event) => updateAgent(agent.id, { fixed_days_off: event.target.checked ? [...agent.fixed_days_off, weekday].sort((left, right) => left - right) : agent.fixed_days_off.filter((value) => value !== weekday) })} />
+                          Libre {day}
+                        </label>;
+                      })}
+                    </div>
+                  </fieldset>
+                  <fieldset className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
+                    <legend className="px-1 text-sm font-medium text-gray-800 dark:text-gray-200">Habilidades</legend>
+                    <div className="mt-2 flex flex-wrap gap-x-6 gap-y-3">
+                      <div className="flex items-center gap-1.5">
+                        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent.skill_call} onChange={(event) => updateAgent(agent.id, { skill_call: event.target.checked })} /> Llamadas</label>
+                        <InfoTooltip label="Habilidad de llamadas" content="Esta habilidad determina si el agente cuenta para cubrir llamadas. Si falta cobertura, el borrador muestra cuántos agentes hacen falta." />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent.skill_chat} onChange={(event) => updateAgent(agent.id, { skill_chat: event.target.checked })} /> Chats</label>
+                        <InfoTooltip label="Habilidad de chat" content="El agente puede cubrir franjas de chat cuando el canal está habilitado. Esta habilidad no cambia su equipo principal." />
+                      </div>
+                    </div>
+                  </fieldset>
                 </div>
-                <TimeField label="Almuerzo preferido" help="Preferencia flexible; el planificador puede moverla para mantener cobertura y evitar el pico." value={agent.preferred_lunch_time ?? ""} onChange={(value) => updateAgent(agent.id, { preferred_lunch_time: value || null })} />
-                <div className="flex items-center gap-2 pt-6 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={agent.skill_call} onChange={(event) => updateAgent(agent.id, { skill_call: event.target.checked })} /> Llamadas</label><InfoTooltip label="Habilidad de llamadas" content="El agente puede cubrir franjas de llamadas. Esta habilidad no cambia su equipo principal. Se requieren al menos dos agentes activos con esta habilidad." /></div>
-                <div className="flex items-center gap-2 pt-6 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={agent.skill_chat} onChange={(event) => updateAgent(agent.id, { skill_chat: event.target.checked })} /> Chats</label><InfoTooltip label="Habilidad de chat" content="El agente puede cubrir franjas de chat cuando el canal está habilitado. Esta habilidad no cambia su equipo principal." /></div>
-              </div>
-              <div className="mt-3">
-                <p className="mb-2 flex items-center text-sm">Días libres <InfoTooltip label="Días libres fijos" content="El planificador no asigna turnos en estos días, salvo que deba conservar un turno que ya estaba confirmado." /></p>
-                <div className="flex flex-wrap gap-3">
-                {shortDays.map((label, index) => <label key={label} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={agent.fixed_days_off.includes(index + 1)} onChange={(event) => updateAgent(agent.id, { fixed_days_off: event.target.checked ? [...agent.fixed_days_off, index + 1] : agent.fixed_days_off.filter((day) => day !== index + 1) })} /> Libre {label}</label>)}
-                <div className="flex items-center gap-1.5 text-sm"><label className="flex items-center gap-1.5"><input type="checkbox" checked={agent.active} onChange={(event) => updateAgent(agent.id, { active: event.target.checked })} /> Activo en el equipo</label><InfoTooltip label="Estado del agente" content="Se comparte con Equipo y horarios. Al desactivarlo deja de estar disponible para la operación; sus turnos publicados y su historial se conservan." /></div>
-                <div className="flex items-center gap-1.5 text-sm"><label className="flex items-center gap-1.5"><input type="checkbox" checked={agent.schedule_enabled} onChange={(event) => updateAgent(agent.id, { schedule_enabled: event.target.checked })} /> Incluir en horario semanal</label><InfoTooltip label="Participación semanal" content="Elige exactamente cinco agentes para generar un borrador. Cada uno debe estar activo y tener usuario y habilidades configurados." /></div>
+
+                <div className="flex min-w-0 flex-col gap-4 border-t border-gray-100 pt-4 dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap gap-x-6 gap-y-3">
+                    <div className="flex items-center gap-1.5">
+                      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent.active} onChange={(event) => updateAgent(agent.id, { active: event.target.checked })} /> Activo en el equipo</label>
+                      <InfoTooltip label="Estado del agente" content="Se comparte con Equipo y horarios. Al desactivarlo deja de estar disponible para la operación; sus turnos publicados y su historial se conservan." />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent.schedule_enabled} onChange={(event) => updateAgent(agent.id, { schedule_enabled: event.target.checked })} /> Incluir en horario semanal</label>
+                      <InfoTooltip label="Participación semanal" content="Solo se programan agentes activos y no marcados libres en ese día. Si hay almuerzo preferido, ese se usa y se sincroniza con la base; si no, se conserva el almuerzo publicado. Cualquier falta aparece como déficit." />
+                    </div>
+                  </div>
+                  <button className={buttonClass + " w-full shrink-0 sm:w-auto"} disabled={busy}>Guardar cambios</button>
                 </div>
-              </div>
-              <button className={secondaryButtonClass + " mt-4"} disabled={busy}>Guardar {agent.name}</button>
               </form>
             </details>)}
           </div>
@@ -497,6 +564,7 @@ function SchedulePanel(props: {
   canEdit: boolean;
   canManage: boolean;
   busy: boolean;
+  busyMessage: string;
   activeDate: string;
   dates: string[];
   selectedSlots: WeeklyScheduleSlot[];
@@ -509,9 +577,9 @@ function SchedulePanel(props: {
   setEditingShift: (id: number | null) => void;
   beginEdit: (shift: WeeklyScheduleShift) => void;
   saveShift: (event: React.FormEvent<HTMLFormElement>, scheduleId: number, shiftId: number) => Promise<void>;
-  run: (action: () => Promise<unknown>, success: string) => Promise<void>;
+  run: (action: () => Promise<unknown>, success: string, progress?: string) => Promise<void>;
 }) {
-  const { schedule, ownSchedule, fullAccess, canEdit, canManage, busy, activeDate, dates, selectedSlots, selectedShifts, selectedOwnShifts } = props;
+  const { schedule, ownSchedule, fullAccess, canEdit, canManage, busy, busyMessage, activeDate, dates, selectedSlots, selectedShifts, selectedOwnShifts } = props;
   const published = schedule?.currently_published;
   const viewStatus = schedule?.status ?? ownSchedule?.status;
   const viewVersion = schedule?.version ?? ownSchedule?.version;
@@ -528,7 +596,7 @@ function SchedulePanel(props: {
           {fullAccess && schedule?.forecast.used_previous_forecast && <span className="flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">Pronóstico anterior <InfoTooltip label="Pronóstico anterior" content="Se reutilizó el pronóstico publicado porque el histórico no tenía suficientes días comparables." /></span>}
         </div>
         <div className="flex flex-wrap gap-2">
-          {canEdit && <span className="inline-flex items-center gap-1"><button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => void props.run(async () => { const result = await weeklyScheduleService.generate(schedule?.week_start ?? dates[0]); if (!result) return; }, "Borrador generado.")}>Crear borrador</button><InfoTooltip label="Crear borrador" content="Calcula una propuesta nueva. No reemplaza el horario publicado hasta que un administrador la apruebe." /></span>}
+          {canEdit && <span className="inline-flex items-center gap-1"><button type="button" className={secondaryButtonClass} disabled={busy} aria-busy={busy && busyMessage === "Creando el borrador..."} onClick={() => void props.run(async () => { const result = await weeklyScheduleService.generate(schedule?.week_start ?? dates[0]); if (!result) return; }, "Borrador generado.", "Creando el borrador...")}>{busy && busyMessage === "Creando el borrador..." ? <><span aria-hidden="true" className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />Generando borrador...</> : "Crear borrador"}</button><InfoTooltip label="Crear borrador" content="Calcula una propuesta nueva. No reemplaza el horario publicado hasta que un administrador la apruebe." /></span>}
           {canManage && schedule?.status === "draft" && <span className="inline-flex items-center gap-1"><button type="button" className={buttonClass} disabled={busy} onClick={() => void props.run(() => weeklyScheduleService.approve(schedule.id), "Horario aprobado y publicado.")}>Aprobar y publicar</button><InfoTooltip label="Aprobar y publicar" content="Publica esta versión y notifica a los agentes vinculados. Solo está disponible para administradores." /></span>}
         </div>
       </div>
@@ -548,7 +616,7 @@ function SchedulePanel(props: {
       <div className="mt-5">
         <h3 className="mb-3 font-semibold text-gray-800 dark:text-white">{fullAccess ? "Turnos del equipo" : "Tus turnos"} · {dateLabel(activeDate)}</h3>
         <div className="space-y-3">
-          {viewShifts.map((shift) => <ShiftCard key={shift.id} shift={shift} scheduleId={schedule?.id ?? ownSchedule?.id ?? 0} canEdit={canEdit && schedule?.status === "draft"} busy={busy} editing={props.editingShift === shift.id} draft={props.shiftDraft} beginEdit={props.beginEdit} setDraft={props.setShiftDraft} cancel={() => props.setEditingShift(null)} save={props.saveShift} confirm={() => void props.run(() => weeklyScheduleService.confirm(ownSchedule?.id ?? schedule?.id ?? 0, shift.id), "Turno confirmado.")} showConfirm={!fullAccess && !shift.confirmed_at} />)}
+          {viewShifts.map((shift) => <ShiftCard key={shift.id} shift={shift} scheduleId={schedule?.id ?? ownSchedule?.id ?? 0} canEdit={canEdit && schedule?.status === "draft"} canUpdateBaseSchedule={canManage} busy={busy} editing={props.editingShift === shift.id} draft={props.shiftDraft} beginEdit={props.beginEdit} setDraft={props.setShiftDraft} cancel={() => props.setEditingShift(null)} save={props.saveShift} confirm={() => void props.run(() => weeklyScheduleService.confirm(ownSchedule?.id ?? schedule?.id ?? 0, shift.id), "Turno confirmado.")} showConfirm={!fullAccess && !shift.confirmed_at} />)}
           {!viewShifts.length && <p className="rounded-lg border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500 dark:border-gray-700">No hay turnos asignados para este día.</p>}
         </div>
       </div>
@@ -560,6 +628,7 @@ function ShiftCard(props: {
   shift: WeeklyScheduleShift;
   scheduleId: number;
   canEdit: boolean;
+  canUpdateBaseSchedule: boolean;
   busy: boolean;
   editing: boolean;
   draft: ShiftDraft | null;
@@ -583,12 +652,12 @@ function ShiftCard(props: {
     </div>
   </article>;
   return <form onSubmit={(event) => void props.save(event, scheduleId, shift.id)} className="rounded-xl border border-brand-200 p-4 dark:border-brand-900">
-    <h4 className="mb-3 flex items-center font-semibold text-gray-800 dark:text-white">Editar turno · {shift.agent_name} · {shift.shift_date}<InfoTooltip label="Reglas del turno" content="El turno conserva su duración laboral; el almuerzo y los descansos deben quedar dentro del turno y no romper la cobertura obligatoria." /></h4>
+    <h4 className="mb-3 flex items-center font-semibold text-gray-800 dark:text-white">Editar turno · {shift.agent_name} · {shift.shift_date}<InfoTooltip label="Sincronización con horario base" content={props.canUpdateBaseSchedule ? "Al guardar, inicio, fin y almuerzo también actualizan la referencia base del agente para este día de la semana desde esta fecha. Usa horas en punto o y media." : "La sincronización con el horario base depende de tu permiso para administrarlo. Sin ese permiso, el cambio afecta solo este borrador."} /></h4>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <TimeField label="Inicio" value={draft.start_time} onChange={(value) => props.setDraft((current) => current ? { ...current, start_time: value } : current)} />
-      <TimeField label="Fin" value={draft.end_time} onChange={(value) => props.setDraft((current) => current ? { ...current, end_time: value } : current)} />
-      <TimeField label="Almuerzo inicio" value={draft.lunch_start ?? ""} onChange={(value) => props.setDraft((current) => current ? { ...current, lunch_start: value || null } : current)} />
-      <TimeField label="Almuerzo fin" value={draft.lunch_end ?? ""} onChange={(value) => props.setDraft((current) => current ? { ...current, lunch_end: value || null } : current)} />
+      <TimeField label="Inicio" value={draft.start_time} step="1800" onChange={(value) => props.setDraft((current) => current ? { ...current, start_time: value } : current)} />
+      <TimeField label="Fin" value={draft.end_time} step="1800" onChange={(value) => props.setDraft((current) => current ? { ...current, end_time: value } : current)} />
+      <TimeField label="Almuerzo inicio" value={draft.lunch_start ?? ""} step="1800" onChange={(value) => props.setDraft((current) => current ? { ...current, lunch_start: value || null } : current)} />
+      <TimeField label="Almuerzo fin" value={draft.lunch_end ?? ""} step="1800" onChange={(value) => props.setDraft((current) => current ? { ...current, lunch_end: value || null } : current)} />
       <TimeField label="Descanso 1 inicio" value={draft.rest1_start ?? ""} onChange={(value) => props.setDraft((current) => current ? { ...current, rest1_start: value || null } : current)} />
       <TimeField label="Descanso 1 fin" value={draft.rest1_end ?? ""} onChange={(value) => props.setDraft((current) => current ? { ...current, rest1_end: value || null } : current)} />
       <TimeField label="Descanso 2 inicio" value={draft.rest2_start ?? ""} onChange={(value) => props.setDraft((current) => current ? { ...current, rest2_start: value || null } : current)} />
@@ -697,9 +766,9 @@ function NumberField({ label, value, min, max, step, onChange, help }: { label: 
   return <div className="text-sm"><div className="flex items-center"><label htmlFor={inputId}>{label}</label>{help && <InfoTooltip label={label} content={help} />}</div><input id={inputId} type="number" className={inputClass} value={value} min={min} max={max} step={step} onChange={(event) => onChange(event.target.value)} /></div>;
 }
 
-function TimeField({ label, value, onChange, help }: { label: string; value: string; onChange: (value: string) => void; help?: string }) {
+function TimeField({ label, value, onChange, help, step }: { label: string; value: string; onChange: (value: string) => void; help?: string; step?: string }) {
   const inputId = useId();
-  return <div className="text-sm"><div className="flex items-center"><label htmlFor={inputId}>{label}</label>{help && <InfoTooltip label={label} content={help} />}</div><input id={inputId} type="time" className={inputClass} value={value} onChange={(event) => onChange(event.target.value)} /></div>;
+  return <div className="text-sm"><div className="flex items-center"><label htmlFor={inputId}>{label}</label>{help && <InfoTooltip label={label} content={help} />}</div><input id={inputId} type="time" step={step} className={inputClass} value={value} onChange={(event) => onChange(event.target.value)} /></div>;
 }
 
 function absenceLabel(type: string) {
