@@ -90,7 +90,7 @@ export default function ZohoEmailResponseTemplatesManager() {
     () => catalog.find((slot) => slot.response_key === selectedSlotKey) ?? null,
     [catalog, selectedSlotKey],
   );
-  const previewValues = useMemo(() => {
+  const previewValues = useMemo<Record<string, string>>(() => {
     const domain = PREVIEW_STORES[previewStore].domain;
     return {
       ...previewSampleValues,
