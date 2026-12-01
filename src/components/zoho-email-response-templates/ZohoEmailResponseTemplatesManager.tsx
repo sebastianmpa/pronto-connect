@@ -26,7 +26,13 @@ const PencilIcon = () => (
 const inputClass = "h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90";
 const textAreaClass = "min-h-64 w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2 font-mono text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90";
 
-const previewValues: Record<string, string> = {
+const PREVIEW_STORES = {
+  smallengines: { label: "Small Engines Pro Dealer", domain: "www.smallenginesprodealer.com" },
+  echo: { label: "Echo Parts Online", domain: "www.echopartsonline.com" },
+} as const;
+
+const previewSampleValues: Record<string, string> = {
+  customer_name: "Alex",
   order_number: "540001187",
   status: "PARTIALLY SHIPPED",
   customer_message: "We have shipped the available items from your order.",
@@ -40,6 +46,12 @@ const previewValues: Record<string, string> = {
 };
 
 const placeholderLabels: Record<string, string> = {
+  customer_name: "Nombre del cliente",
+  order_status_url: "Enlace de estado de orden",
+  returns_form_url: "Enlace al formulario de devolución",
+  returns_policy_url: "Enlace a políticas de devolución",
+  claims_form_url: "Enlace al formulario de reclamo",
+  store_url: "Sitio de la tienda",
   order_number: "Número de orden",
   status: "Estado",
   customer_message: "Mensaje de estado",
@@ -70,6 +82,7 @@ export default function ZohoEmailResponseTemplatesManager() {
   const [name, setName] = useState("");
   const [contentType, setContentType] = useState<ZohoEmailContentType>("plainText");
   const [content, setContent] = useState("");
+  const [previewStore, setPreviewStore] = useState<keyof typeof PREVIEW_STORES>("smallengines");
   const [saving, setSaving] = useState(false);
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
@@ -77,6 +90,17 @@ export default function ZohoEmailResponseTemplatesManager() {
     () => catalog.find((slot) => slot.response_key === selectedSlotKey) ?? null,
     [catalog, selectedSlotKey],
   );
+  const previewValues = useMemo(() => {
+    const domain = PREVIEW_STORES[previewStore].domain;
+    return {
+      ...previewSampleValues,
+      order_status_url: `https://${domain}/order-status/`,
+      returns_form_url: `https://${domain}/returns-form/`,
+      returns_policy_url: `https://${domain}/returns/`,
+      claims_form_url: `https://${domain}/claims-form/`,
+      store_url: `https://${domain}/`,
+    };
+  }, [previewStore]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -209,7 +233,7 @@ export default function ZohoEmailResponseTemplatesManager() {
   [content]);
   const safePreview = useMemo(() =>
     DOMPurify.sanitize(previewContent, {
-      FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "a", "img"],
+      FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "img"],
       FORBID_ATTR: ["src", "srcset", "onerror", "onclick"],
     }),
   [previewContent]);
@@ -260,9 +284,19 @@ export default function ZohoEmailResponseTemplatesManager() {
             ) : items.map((item) => (
               <tr key={item.id} className="border-b border-gray-100 last:border-b-0 dark:border-white/[0.05]">
                 <td className="min-w-56 px-4 py-3 align-top">
-                  <p className="text-sm font-medium text-gray-800 dark:text-white/90">{slotLabel(catalog, item.response_key)}</p>
+                  <p className="text-sm font-medium text-gray-800 dark:text-white/90">
+                    {catalog.some((slot) => slot.response_key === item.response_key)
+                      ? slotLabel(catalog, item.response_key)
+                      : "Plantilla anterior"}
+                  </p>
                   <p className="mt-1 font-mono text-xs text-gray-500 dark:text-gray-400">{item.response_key}</p>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{ZOHO_EMAIL_INTENT_LABELS[item.intent]}</p>
+                  {catalog.some((slot) => slot.response_key === item.response_key) ? (
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{ZOHO_EMAIL_INTENT_LABELS[item.intent]}</p>
+                  ) : (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                      Respuesta heredada sin uso automático. Puedes desactivarla con el interruptor.
+                    </p>
+                  )}
                 </td>
                 <td className="min-w-56 px-4 py-3 align-top">
                   <p className="text-sm text-gray-700 dark:text-gray-300">{item.name}{item.is_default && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-white/[0.08] dark:text-gray-300">Inicial</span>}</p>
@@ -279,15 +313,19 @@ export default function ZohoEmailResponseTemplatesManager() {
                   />
                 </td>
                 <td className="px-4 py-3 align-top">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(item)}
-                    title={`Editar ${item.name}`}
-                    aria-label={`Editar ${item.name}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-brand-50 hover:text-brand-500 dark:hover:bg-brand-500/10"
-                  >
-                    <PencilIcon />
-                  </button>
+                  {catalog.some((slot) => slot.response_key === item.response_key) ? (
+                    <button
+                      type="button"
+                      onClick={() => openEdit(item)}
+                      title={`Editar ${item.name}`}
+                      aria-label={`Editar ${item.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-brand-50 hover:text-brand-500 dark:hover:bg-brand-500/10"
+                    >
+                      <PencilIcon />
+                    </button>
+                  ) : (
+                    <span className="text-xs text-gray-500">Solo desactivar</span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -339,6 +377,14 @@ export default function ZohoEmailResponseTemplatesManager() {
             <div>
               <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Vista previa</p>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">El HTML se sanitiza antes de mostrar la vista previa.</p>
+              {selectedSlot?.placeholders.some((key) => key.endsWith("_url")) && (
+                <label className="mt-2 flex max-w-sm items-center gap-3 text-xs font-medium text-gray-600 dark:text-gray-300">
+                  Tienda de vista previa
+                  <select className={`${inputClass} h-9`} value={previewStore} onChange={(event) => setPreviewStore(event.target.value as keyof typeof PREVIEW_STORES)}>
+                    {Object.entries(PREVIEW_STORES).map(([key, store]) => <option key={key} value={key}>{store.label}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="mt-2 min-h-64 overflow-auto rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200">
                 {contentType === "html" ? <div className="prose prose-sm max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: safePreview }} /> : <pre className="whitespace-pre-wrap font-sans leading-6">{previewContent}</pre>}
               </div>

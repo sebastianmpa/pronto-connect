@@ -1,4 +1,4 @@
-export type ZohoEmailIntent = "order_status" | "parts_lookup" | "return" | "claim" | "cancellation";
+export type ZohoEmailIntent = "order_status" | "parts_lookup" | "return" | "claim" | "cancellation" | "tax_question" | "coupon_question" | "international_shipping" | "rfq" | "shipping_cost";
 export type ZohoEmailContentType = "plainText" | "html";
 export type ActiveFlag = "Y" | "N";
 

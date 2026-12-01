@@ -6,6 +6,11 @@ export const ZOHO_EMAIL_INTENT_ORDER: ZohoEmailIntent[] = [
   "return",
   "claim",
   "cancellation",
+  "tax_question",
+  "coupon_question",
+  "international_shipping",
+  "rfq",
+  "shipping_cost",
 ];
 
 export const ZOHO_EMAIL_INTENT_LABELS: Record<ZohoEmailIntent, string> = {
@@ -14,4 +19,9 @@ export const ZOHO_EMAIL_INTENT_LABELS: Record<ZohoEmailIntent, string> = {
   return: "Devoluciones",
   claim: "Reclamos",
   cancellation: "Cancelaciones",
+  tax_question: "Impuestos",
+  coupon_question: "Cupones",
+  international_shipping: "Envíos internacionales",
+  rfq: "Cotizaciones (RFQ)",
+  shipping_cost: "Costo de envío",
 };
